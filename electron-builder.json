@@ -1,0 +1,70 @@
+{
+  "appId": "io.uipromptforge.desktop",
+  "productName": "UI Prompt Forge",
+  "copyright": "Copyright © 2026 UI Prompt Forge Contributors",
+  "asar": true,
+  "asarUnpack": [
+    "node_modules/sql.js/dist/*.wasm"
+  ],
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "dist-electron/**/*",
+    "README.md",
+    "package.json",
+    "!scripts/**",
+    "!tests/**",
+    "!src/**",
+    "!electron/**"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "artifactName": "UI-Prompt-Forge-${version}-win-${arch}-setup.${ext}"
+  },
+  "portable": {
+    "artifactName": "UI-Prompt-Forge-${version}-win-${arch}-portable.${ext}"
+  },
+  "mac": {
+    "category": "public.app-category.developer-tools",
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["x64", "arm64"]
+      }
+    ],
+    "artifactName": "UI-Prompt-Forge-${version}-mac-${arch}.${ext}"
+  },
+  "linux": {
+    "category": "Development",
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64"]
+      },
+      {
+        "target": "deb",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "UI-Prompt-Forge-${version}-linux-${arch}.${ext}"
+  }
+}
