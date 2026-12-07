@@ -55,6 +55,7 @@
   },
   "linux": {
     "category": "Development",
+    "maintainer": "ThE-KuSHaL <1973jagadeesh.h.m.j@gmail.com>",
     "target": [
       {
         "target": "AppImage",

@@ -2,8 +2,13 @@
   "name": "ui-prompt-forge",
   "version": "1.0.0",
   "description": "Lightweight local-first desktop app that converts any public website URL into a senior-level frontend engineering prompt using a local vision LLM.",
+  "homepage": "https://github.com/ThE-KuSHaL/THE_PROMPT_PROJECT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ThE-KuSHaL/THE_PROMPT_PROJECT.git"
+  },
   "main": "dist-electron/main.js",
-  "author": "UI Prompt Forge Contributors",
+  "author": "ThE-KuSHaL <1973jagadeesh.h.m.j@gmail.com>",
   "license": "MIT",
   "scripts": {
     "dev": "node scripts/dev.mjs",
