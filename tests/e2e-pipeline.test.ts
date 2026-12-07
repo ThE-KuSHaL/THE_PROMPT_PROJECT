@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { generatePromptWithLocalLlm } from '../electron/services/llmClient';
+import { buildSinglePassMessages, generatePromptWithLocalLlm } from '../electron/services/llmClient';
 import {
   addCustomSearchPath,
   removeCustomSearchPath,
@@ -307,26 +307,26 @@ describe('E2E Pipeline: Model Discovery, Streaming Inference & SQLite WASM Vault
     const tempCustomDir = fs.mkdtempSync(path.join(os.tmpdir(), 'upf-multipath-custom-'));
     tempDirsToClean.push(tempUserData, tempCustomDir);
 
-    // Path 1: <userData>/models/smolvlm-500m-instruct/ (vision + mmproj)
-    const dirA = path.join(tempUserData, 'models', 'smolvlm-500m-instruct');
+    // Path 1: <userData>/models/test-vision-a/ (vision + mmproj)
+    const dirA = path.join(tempUserData, 'models', 'test-vision-a');
     fs.mkdirSync(dirA, { recursive: true });
-    fs.writeFileSync(path.join(dirA, 'SmolVLM-500M-Instruct-Q8_0.gguf'), Buffer.alloc(6 * 1024 * 1024));
-    fs.writeFileSync(path.join(dirA, 'mmproj-SmolVLM-500M-Instruct-Q8_0.gguf'), Buffer.alloc(6 * 1024 * 1024));
+    fs.writeFileSync(path.join(dirA, 'test-smolvlm-custom-q8_0.gguf'), Buffer.alloc(6 * 1024 * 1024));
+    fs.writeFileSync(path.join(dirA, 'mmproj-test-smolvlm-custom-q8_0.gguf'), Buffer.alloc(6 * 1024 * 1024));
 
-    // Path 2: custom separate folder on disk (Llama 3.2 1B text model)
-    const dirB = path.join(tempCustomDir, 'llama-3.2-1b-instruct');
+    // Path 2: custom separate folder on disk (isolated test Llama file)
+    const dirB = path.join(tempCustomDir, 'test-llama-b');
     fs.mkdirSync(dirB, { recursive: true });
-    fs.writeFileSync(path.join(dirB, 'llama-3.2-1b-instruct-q4_k_m.gguf'), Buffer.alloc(7 * 1024 * 1024));
+    fs.writeFileSync(path.join(dirB, 'test-llama-custom-q4_k_m.gguf'), Buffer.alloc(7 * 1024 * 1024));
 
     addCustomSearchPath(tempUserData, tempCustomDir);
     const scan = scanLocalModelsAcrossPaths(tempUserData);
 
     expect(scan.models.length).toBeGreaterThanOrEqual(2);
-    const smol = scan.models.find((m) => m.name === 'SmolVLM-500M-Instruct-Q8_0');
-    const llama = scan.models.find((m) => m.name === 'llama-3.2-1b-instruct-q4_k_m');
+    const smol = scan.models.find((m) => m.name === 'test-smolvlm-custom-q8_0');
+    const llama = scan.models.find((m) => m.name === 'test-llama-custom-q4_k_m');
     expect(smol).toBeDefined();
     expect(smol?.isVision).toBe(true);
-    expect(smol?.mmprojPath).toContain('mmproj-SmolVLM-500M-Instruct-Q8_0.gguf');
+    expect(smol?.mmprojPath).toContain('mmproj-test-smolvlm-custom-q8_0.gguf');
     expect(llama).toBeDefined();
     expect(llama?.isVision).toBe(false);
     expect(llama?.searchRoot).toBe(path.resolve(tempCustomDir));
@@ -338,5 +338,94 @@ describe('E2E Pipeline: Model Discovery, Streaming Inference & SQLite WASM Vault
     removeCustomSearchPath(tempUserData, tempCustomDir);
     const afterRemove = scanLocalModelsAcrossPaths(tempUserData);
     expect(afterRemove.models.some((m) => m.filePath.includes(tempCustomDir))).toBe(false);
+  });
+
+  it('prioritizes 3B-4.5B vision models first, filters ASR weights, and injects motion/customizations into prompts', async () => {
+    const tempUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'upf-asr-filter-ud-'));
+    tempDirsToClean.push(tempUserData);
+
+    const modelDir = path.join(tempUserData, 'models', 'mixed');
+    fs.mkdirSync(modelDir, { recursive: true });
+    fs.writeFileSync(path.join(modelDir, 'ggml-whisper-large-v3.gguf'), Buffer.alloc(6 * 1024 * 1024));
+    fs.writeFileSync(path.join(modelDir, 'parakeet-tdt-0.6b.gguf'), Buffer.alloc(6 * 1024 * 1024));
+    fs.writeFileSync(path.join(modelDir, 'qwen3vl-4b-instruct-q4_k_m.gguf'), Buffer.alloc(6 * 1024 * 1024));
+
+    const scan = scanLocalModelsAcrossPaths(tempUserData);
+    expect(scan.models.some((m) => m.name.includes('whisper'))).toBe(false);
+    expect(scan.models.some((m) => m.name.includes('parakeet'))).toBe(false);
+    expect(scan.models.some((m) => m.name === 'qwen3vl-4b-instruct-q4_k_m')).toBe(true);
+
+    const multiModelMock = await startMockServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/api/tags') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            models: [
+              { name: 'qwen2.5:7b', details: { parameter_size: '7B', families: ['qwen2'] } },
+              { name: 'smolvlm:500m', details: { parameter_size: '0.5B', families: ['smolvlm', 'clip'] } },
+              { name: 'qwen3-vl:4b', details: { parameter_size: '4B', families: ['qwen3vl', 'clip'] } }
+            ]
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    serversToClose.push(multiModelMock.server);
+
+    const discovery = await discoverLocalModels({
+      targets: [
+        {
+          kind: 'ollama',
+          label: 'Ollama',
+          port: multiModelMock.port,
+          baseUrl: `http://127.0.0.1:${multiModelMock.port}`,
+          probePath: '/api/tags'
+        }
+      ],
+      timeoutMs: 300
+    });
+
+    expect(discovery.models.map((m) => m.id)).toEqual(['qwen3-vl:4b', 'smolvlm:500m', 'qwen2.5:7b']);
+
+    const messages = buildSinglePassMessages({
+      framework: 'React + Tailwind',
+      url: 'https://acme.example.com',
+      isVision: true,
+      screenshotBase64: 'ZmFrZQ==',
+      domSkeleton: '<main><h1>Hello</h1></main>',
+      designTokens: {
+        url: 'https://acme.example.com',
+        title: 'Acme',
+        viewport: { width: 1280, height: 800 },
+        colors: [{ hex: '#646CFF', role: 'accent', count: 15, sampleRgb: '' }],
+        fontFamilies: ['Inter, sans-serif'],
+        typographyScale: [],
+        borderRadii: ['8px'],
+        boxShadows: [],
+        layoutPrimitives: [],
+        motion: {
+          scrollBehavior: 'smooth',
+          pageHeightPx: 4200,
+          scrollStopsCaptured: 3,
+          transitions: [{ property: 'transform', duration: '0.2s', timingFunction: 'ease', sampleTag: 'button' }],
+          animations: [],
+          keyframes: ['fadeUp'],
+          hoverEffects: ['button:hover { transform: translateY(-2px); }'],
+          scrollRevealsCount: 2,
+          scrollRevealSamples: ['section.hero (opacity 0->1)']
+        }
+      },
+      customization: {
+        colorOverrides: [{ from: '#646CFF', to: '#10B981', role: 'accent' }],
+        changeNotes: 'Add frosted glass navbar with 200ms hover cards'
+      }
+    });
+
+    expect(messages[0].text).toContain('Motion, Transitions & Scroll Choreography');
+    expect(messages[1].text).toContain('multi-scroll capture (3 viewport stops');
+    expect(messages[1].text).toContain('Replace accent color #646CFF with #10B981');
+    expect(messages[1].text).toContain('Add frosted glass navbar with 200ms hover cards');
   });
 });

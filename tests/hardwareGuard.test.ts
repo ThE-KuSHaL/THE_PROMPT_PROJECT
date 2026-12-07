@@ -172,4 +172,27 @@ describe('Stage 1 Hardware Monitor & Pre-Flight Memory Guard', () => {
     expect(res.modeLabel).toBe('Unified Memory');
     expect(res.blocked).toBe(false);
   });
+
+  it('does not double-count residentVramMB already allocated by managed llama-server on 6 GB VRAM cards', () => {
+    const postLoadTelemetry: HardwareTelemetry = {
+      ...RTX_4050_16GB_TELEMETRY,
+      vramFreeMB: 2310, // after Qwen3-VL 4B weights + mmproj + KV cache already loaded into VRAM
+      vramUsedMB: 3670
+    };
+
+    const qwen4bLoaded = makeModel({
+      id: 'Qwen3VL-4B-Instruct-Q4_K_M',
+      runtime: 'llama-server',
+      runtimeLabel: 'Managed llama-server',
+      parameterSizeB: 4,
+      sizeBytes: 2815 * 1024 * 1024,
+      residentVramMB: 3450
+    });
+
+    const loadedRes = evaluatePreFlightMemory(qwen4bLoaded, postLoadTelemetry, { numCtx: 8192 });
+    expect(loadedRes.status).toBe('green');
+    expect(loadedRes.modeLabel).toBe('Pure VRAM');
+    expect(loadedRes.blocked).toBe(false);
+    expect(loadedRes.reason).toContain('Loaded in VRAM');
+  });
 });

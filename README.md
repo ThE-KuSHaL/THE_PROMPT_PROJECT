@@ -8,24 +8,28 @@ Built around a strict **Airlock Architecture**, it ensures Chromium scraping and
 
 ## 1. What Got Us Here
 
-UI Prompt Forge started with a simple question: *why do most "URL-to-code" prompts miss layout hierarchy, spacing rhythm, and surface palettes?*
+UI Prompt Forge started with a simple question: *why do most "URL-to-code" prompts miss layout hierarchy, spacing rhythm, animations, and surface palettes?*
 
 1. **Hosted Web App + Firecrawl Markdown (`v0` Prototype):**
-   Feeding text-only scraped Markdown into an LLM strips away visual geometry—columns, grid proportions, font weights, color contrast, card radii, and elevation shadows disappear. Worse, hosted scraping APIs add external latency, rate limits, cloud billing, and third-party data exposure.
-2. **Pivoting to a Zero-Dependency Local Desktop App (`v1` Airlock + Standalone GGUF Manager):**
-   By embedding Electron's built-in Chromium runtime directly on your desktop, UI Prompt Forge captures the **actual rendered 1280×800 pixels**, reads live **`getComputedStyle` design tokens**, prunes a token-budgeted **semantic DOM skeleton**, **destroys the browser**, and hands those compact artifacts straight to a **local vision LLM** running on `127.0.0.1`. Inspired by [Handy](https://github.com/cjpais/Handy), the **Models** manager also scans multiple disk paths automatically and lets you download and connect GGUF models directly inside the app with zero external setup.
+   Feeding text-only scraped Markdown into an LLM strips away visual geometry—columns, grid proportions, font weights, color contrast, card radii, and hover transitions disappear. Worse, hosted scraping APIs add external latency, rate limits, cloud billing, and third-party data exposure.
+2. **Airlock + Standalone GGUF Manager (`v1.0.0`):**
+   Embedding Electron's built-in Chromium runtime directly on your desktop captures actual pixels and live `getComputedStyle` tokens, destroys the browser, and hands compact artifacts straight to a local vision LLM running on `127.0.0.1` with Handy-style multi-path `.gguf` discovery.
+3. **Minimalist Single-Interface + Multi-Scroll Motion Engine (`v1.1.0`):**
+   - **Calm, Decluttered Workspace:** Collapsed history drawer by default, single Handy-style AI model status pill in the top bar (automatically prioritizing pure-VRAM 3B–4B vision models like `Qwen3-VL 4B Instruct`), and a centered accessible URL bar.
+   - **Multi-Scroll Visual Capture & Motion Telemetry:** Stage 2 smoothly scrolls through top hero, mid-page grids, and lower sections (`3 viewport stops` stitched vertically), capturing CSS transitions, `@keyframes`, `:hover` rules, gradients, and scroll-reveal deltas.
+   - **Centered Design Report & Live Customization:** Extracted palette swatches (clickable inline hex picker), detected animations/typography, and an interactive `"What changes do you want for the agent building this site?"` bar update or re-forge the output prompt directly.
 
 ---
 
 ## 2. Quick Install from GitHub Releases
 
-1. Go to the **[Releases](https://github.com/ThE-KuSHaL/THE_PROMPT_PROJECT/releases)** page on GitHub.
+1. Go to the **[Releases](https://github.com/ThE-KuSHaL/THE_PROMPT_PROJECT/releases)** page on GitHub (`v1.1.0`).
 2. Download the binary for your OS:
-   - **Windows (x64):** `UI-Prompt-Forge-1.0.0-win-x64-setup.exe` (installer) or `UI-Prompt-Forge-1.0.0-win-x64-portable.exe` (single portable executable, no installation required).
-   - **macOS (Apple Silicon / Intel):** `UI-Prompt-Forge-1.0.0-mac-arm64.dmg` or `UI-Prompt-Forge-1.0.0-mac-x64.dmg`.
-   - **Linux (x64):** `UI-Prompt-Forge-1.0.0-linux-x64.AppImage` or `.deb`.
+   - **Windows (x64):** `UI-Prompt-Forge-1.1.0-win-x64-setup.exe` (installer) or `UI-Prompt-Forge-1.1.0-win-x64-portable.exe` (single portable executable, no installation required).
+   - **macOS (Apple Silicon / Intel):** `UI-Prompt-Forge-1.1.0-mac-arm64.dmg` or `UI-Prompt-Forge-1.1.0-mac-x64.dmg`.
+   - **Linux (x64):** `UI-Prompt-Forge-1.1.0-linux-x64.AppImage` or `UI-Prompt-Forge-1.1.0-linux-x64.deb`.
 3. Verify the SHA-256 checksum (see Section 8) and launch **UI Prompt Forge**.
-4. Click **Models** in the top bar and click **Download & Connect** on `SmolVLM 500M Instruct` (521 MB, fastest on any laptop) or `Qwen3-VL 4B Instruct` (2.8 GB, highest accuracy for 6 GB VRAM) — or select any local `.gguf` model detected on your drive.
+4. Click the model selector pill in the top-right (`Download / Manage Models...`) and click **Download & Connect** on `Qwen3-VL 4B Instruct` (2.8 GB, flagship accuracy for 6 GB pure VRAM) or `SmolVLM 500M Instruct` (521 MB, fast lightweight smoke testing) — or connect any local `.gguf` model detected across your drive.
 
 ---
 
@@ -43,9 +47,9 @@ Chromium and local vision LLMs are both memory-hungry. Running both concurrently
           ▼
 [2. Ephemeral Scraper Airlock]
    ├─ Strict SSRF filter (http/https public hosts only + DNS IP validation)
-   ├─ Hidden sandboxed BrowserWindow (1280x800, 2s settle, 20s hard timeout)
+   ├─ Hidden sandboxed BrowserWindow (1280x800, multi-scroll top -> mid -> bottom, 20s hard timeout)
    ├─ Anti-bot / Turnstile / CAPTCHA / empty-body wall detection
-   ├─ Captures: screenshot.jpg (<=1280px q82), design-tokens.json, dom-skeleton.html (<=14k chars)
+   ├─ Captures: stitched screenshot.jpg (<=1280px q82), design-tokens.json (+ motion & animations), dom-skeleton.html (<=14k chars)
    └─ MANDATORY TEARDOWN: session.clearCache() -> win.destroy() -> assert isDestroyed()
           │
           ▼  (0 MB Chromium overhead remaining)
@@ -112,8 +116,8 @@ llama-cli -m "$env:USERPROFILE\models\llama-3.2-1b-instruct\llama-3.2-1b-instruc
 
 # Start OpenAI-compatible Vision API server manually on port 18080 (connects automatically in UI Prompt Forge)
 llama-server `
-  -m "$env:APPDATA\ui-prompt-forge\models\smolvlm-500m-instruct\SmolVLM-500M-Instruct-Q8_0.gguf" `
-  --mmproj "$env:APPDATA\ui-prompt-forge\models\smolvlm-500m-instruct\mmproj-SmolVLM-500M-Instruct-Q8_0.gguf" `
+  -m "$env:APPDATA\ui-prompt-forge\models\qwen3-vl-4b-instruct\Qwen3VL-4B-Instruct-Q4_K_M.gguf" `
+  --mmproj "$env:APPDATA\ui-prompt-forge\models\qwen3-vl-4b-instruct\mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf" `
   -dev Vulkan1 --host 127.0.0.1 --port 18080 --ctx-size 8192 -fa on -ctk q8_0 -ctv q8_0 -ngl 99
 ```
 
@@ -197,8 +201,8 @@ npm run dist
 Push a semantic version tag (`v*`) to trigger `.github/workflows/release.yml`, which builds Windows (`.exe`), macOS (`.dmg`/`.zip`), and Linux (`.AppImage`/`.deb`) binaries along with `SHA256SUMS-*.txt` checksums:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 ---
@@ -218,13 +222,13 @@ Because UI Prompt Forge is an open-source community binary without paid Apple De
 ### Verify SHA-256 Checksums Before Running
 ```powershell
 # Windows (PowerShell)
-Get-FileHash .\UI-Prompt-Forge-1.0.0-win-x64-portable.exe -Algorithm SHA256
+Get-FileHash .\UI-Prompt-Forge-1.1.0-win-x64-portable.exe -Algorithm SHA256
 ```
 
 ```bash
 # macOS
-shasum -a 256 UI-Prompt-Forge-1.0.0-mac-arm64.dmg
+shasum -a 256 UI-Prompt-Forge-1.1.0-mac-arm64.dmg
 
 # Linux
-sha256sum UI-Prompt-Forge-1.0.0-linux-x64.AppImage
+sha256sum UI-Prompt-Forge-1.1.0-linux-x64.AppImage
 ```

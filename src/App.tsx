@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CapturePreview } from './components/CapturePreview';
+import { CapturePreview, type ColorOverrideMap } from './components/CapturePreview';
 import { DocsModal } from './components/DocsModal';
 import { HistorySidebar } from './components/HistorySidebar';
 import { ModelSelector } from './components/ModelSelector';
@@ -18,11 +18,64 @@ import type {
   PipelineProgressEvent,
   PreFlightMemoryEstimate,
   TargetFramework,
+  UserPromptCustomization,
   VaultRunSummary
 } from './types';
 
+function applyDeterministicOverridesToMarkdown(
+  baseMarkdown: string,
+  colorOverrides: ColorOverrideMap,
+  changeNotes: string
+): string {
+  const cleanBase = baseMarkdown
+    .replace(/^> \*\*Customized Overrides Applied:[\s\S]*?\n\n(?=#)/m, '')
+    .replace(/\n*---\n## User Color & Design Customizations[\s\S]*$/m, '')
+    .trim();
+  const overrides = Object.values(colorOverrides);
+  const trimmedNotes = changeNotes.trim();
+
+  if (overrides.length === 0 && !trimmedNotes) {
+    return cleanBase;
+  }
+
+  let updated = cleanBase;
+  for (const ov of overrides) {
+    const escaped = ov.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    updated = updated.replace(new RegExp(escaped, 'gi'), ov.to);
+  }
+
+  const summaryBits: string[] = [];
+  if (overrides.length > 0) {
+    summaryBits.push(overrides.map((o) => `${o.role} ${o.from} -> ${o.to}`).join(', '));
+  }
+  if (trimmedNotes) {
+    summaryBits.push(trimmedNotes);
+  }
+
+  const lines: string[] = [
+    `> **Customized Overrides Applied:** ${summaryBits.join(' · ')}`,
+    '',
+    updated,
+    '',
+    '---',
+    '## User Color & Design Customizations (Apply Strictly)'
+  ];
+
+  if (overrides.length > 0) {
+    lines.push('### Updated Palette Tokens');
+    for (const ov of overrides) {
+      lines.push(`- **${ov.role}**: Use \`${ov.to}\` (replacing extracted \`${ov.from}\`)`);
+    }
+  }
+  if (trimmedNotes) {
+    lines.push('### Requested Modifications', trimmedNotes);
+  }
+
+  return lines.join('\n');
+}
+
 export const App: React.FC = () => {
-  const [url, setUrl] = useState<string>('https://example.com');
+  const [url, setUrl] = useState<string>('');
   const [framework, setFramework] = useState<TargetFramework>('React + Tailwind');
   const [mode, setMode] = useState<GenerationMode>('single-pass');
   const [numCtx, setNumCtx] = useState<number>(8192);
@@ -33,7 +86,6 @@ export const App: React.FC = () => {
   const [selectedModelUid, setSelectedModelUid] = useState<string>('');
   const [ollamaInstalled, setOllamaInstalled] = useState<boolean>(false);
   const [startingOllama, setStartingOllama] = useState<boolean>(false);
-  const [probingModels, setProbingModels] = useState<boolean>(false);
 
   const [localManagerSnapshot, setLocalManagerSnapshot] =
     useState<LocalModelManagerSnapshot | null>(null);
@@ -52,7 +104,11 @@ export const App: React.FC = () => {
   const [activeVaultRunId, setActiveVaultRunId] = useState<string | null>(null);
   const [activeFolderPath, setActiveFolderPath] = useState<string | null>(null);
 
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [colorOverrides, setColorOverrides] = useState<ColorOverrideMap>({});
+  const [changeNotes, setChangeNotes] = useState<string>('');
+
+  // History sidebar starts collapsed for a calm single-interface experience
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [historyRuns, setHistoryRuns] = useState<VaultRunSummary[]>([]);
   const [historySearch, setHistorySearch] = useState<string>('');
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
@@ -70,24 +126,19 @@ export const App: React.FC = () => {
 
   const refreshModels = useCallback(async () => {
     if (!window.forgeApi) return;
-    setProbingModels(true);
-    try {
-      const [discovery, localSnapshot] = await Promise.all([
-        window.forgeApi.discoverModels(),
-        window.forgeApi.getLocalModelManagerState()
-      ]);
-      setRuntimes(discovery.runtimes);
-      setModels(discovery.models);
-      setOllamaInstalled(discovery.ollamaInstalled);
-      setLocalManagerSnapshot(localSnapshot);
+    const [discovery, localSnapshot] = await Promise.all([
+      window.forgeApi.discoverModels(),
+      window.forgeApi.getLocalModelManagerState()
+    ]);
+    setRuntimes(discovery.runtimes);
+    setModels(discovery.models);
+    setOllamaInstalled(discovery.ollamaInstalled);
+    setLocalManagerSnapshot(localSnapshot);
 
-      setSelectedModelUid((prev) => {
-        if (prev && discovery.models.some((m) => m.uid === prev)) return prev;
-        return discovery.models[0]?.uid ?? '';
-      });
-    } finally {
-      setProbingModels(false);
-    }
+    setSelectedModelUid((prev) => {
+      if (prev && discovery.models.some((m) => m.uid === prev)) return prev;
+      return discovery.models[0]?.uid ?? '';
+    });
   }, []);
 
   const refreshTelemetryAndGuard = useCallback(
@@ -106,7 +157,6 @@ export const App: React.FC = () => {
     []
   );
 
-  // Initial load + live 5s telemetry polling
   useEffect(() => {
     refreshModels();
     refreshHistory('');
@@ -120,17 +170,14 @@ export const App: React.FC = () => {
     return () => clearInterval(id);
   }, [selectedModel, numCtx, overrideGuard, refreshTelemetryAndGuard]);
 
-  // Search history reactively
   useEffect(() => {
     refreshHistory(historySearch);
   }, [historySearch, refreshHistory]);
 
-  // Reset override checkbox when switching models
   useEffect(() => {
     setOverrideGuard(false);
   }, [selectedModelUid]);
 
-  // Subscribe to pipeline & model download streaming events
   useEffect(() => {
     if (!window.forgeApi) return;
     const unsubPipeline = window.forgeApi.onPipelineProgress((ev) => {
@@ -251,33 +298,113 @@ export const App: React.FC = () => {
     await refreshModels();
   };
 
+  const buildCustomizationPayload = (): UserPromptCustomization | undefined => {
+    const overrides = Object.values(colorOverrides);
+    if (overrides.length === 0 && !changeNotes.trim()) return undefined;
+    return {
+      colorOverrides: overrides,
+      changeNotes: changeNotes.trim() || undefined
+    };
+  };
+
   const handleAnalyze = async () => {
-    if (!window.forgeApi || !selectedModel || isRunning) return;
+    if (!window.forgeApi || isRunning) return;
     const normalizedUrl = normalizeInputUrl(url);
     if (!normalizedUrl) return;
     setUrl(normalizedUrl);
+
+    // If no connected runtime yet, auto-connect the top discovered local vision model (e.g. Qwen3-VL 4B)
+    let targetModel = selectedModel;
+    if (!targetModel && (localManagerSnapshot?.localModels.length ?? 0) > 0) {
+      const bestLocal = localManagerSnapshot!.localModels[0];
+      setConnectingLocalPath(bestLocal.filePath);
+      try {
+        const res = await window.forgeApi.connectLocalGgufModel({
+          filePath: bestLocal.filePath,
+          numCtx
+        });
+        if (!res.ok) {
+          setProgress({
+            runId: 'connect-err',
+            stage: 'error',
+            message: res.error || 'Could not auto-connect local model.'
+          });
+          return;
+        }
+        await refreshModels();
+        const updated = await window.forgeApi.discoverModels();
+        targetModel =
+          updated.models.find((m) => m.baseUrl === res.serverState?.baseUrl) || updated.models[0] || null;
+        if (targetModel) setSelectedModelUid(targetModel.uid);
+      } finally {
+        setConnectingLocalPath(null);
+      }
+    }
+
+    if (!targetModel) {
+      setModelsModalOpen(true);
+      return;
+    }
 
     setIsRunning(true);
     setPromptMarkdown('');
     setActiveVaultRunId(null);
     setActiveFolderPath(null);
     setCapture(null);
+    setColorOverrides({});
+    setChangeNotes('');
     setProgress({
       runId: 'pending',
       stage: 'preflight',
-      message: 'Running Pre-Flight Memory Guard...'
+      message: 'Checking GPU VRAM headroom...'
     });
 
     try {
       const res = await window.forgeApi.analyzeUrl({
         url: normalizedUrl,
-        model: selectedModel,
+        model: targetModel,
         framework,
         mode,
         numCtx,
         overrideGuard
       });
 
+      if (res.preflight) {
+        setMemoryEstimate(res.preflight);
+      }
+      if (res.run) {
+        setActiveVaultRunId(res.run.id);
+        setActiveFolderPath(res.run.folderPath);
+        await refreshHistory(historySearch);
+      }
+    } finally {
+      setIsRunning(false);
+      refreshTelemetryAndGuard(targetModel, numCtx, overrideGuard);
+    }
+  };
+
+  const handleRerun = async (withCustomization = false) => {
+    if (!window.forgeApi || !selectedModel || !activeVaultRunId || isRunning) return;
+    setIsRunning(true);
+    setPromptMarkdown('');
+    setProgress({
+      runId: 'rerun',
+      stage: 'preflight',
+      message: withCustomization
+        ? `Re-forging prompt with your color & design changes via ${selectedModel.name}...`
+        : `Re-running saved capture with ${selectedModel.name}...`
+    });
+
+    try {
+      const res = await window.forgeApi.rerunFromVault({
+        sourceRunId: activeVaultRunId,
+        model: selectedModel,
+        framework,
+        mode,
+        numCtx,
+        overrideGuard,
+        customization: withCustomization ? buildCustomizationPayload() : undefined
+      });
       if (res.preflight) {
         setMemoryEstimate(res.preflight);
       }
@@ -292,37 +419,16 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleRerun = async () => {
-    if (!window.forgeApi || !selectedModel || !activeVaultRunId || isRunning) return;
-    setIsRunning(true);
-    setPromptMarkdown('');
+  const handleApplyQuickOverrides = () => {
+    if (!promptMarkdown) return;
+    setPromptMarkdown((prev) =>
+      applyDeterministicOverridesToMarkdown(prev, colorOverrides, changeNotes)
+    );
     setProgress({
-      runId: 'rerun',
-      stage: 'preflight',
-      message: `Re-running saved capture with ${selectedModel.name}...`
+      runId: 'override-applied',
+      stage: 'complete',
+      message: 'Applied your color swaps & change directives to the prompt.'
     });
-
-    try {
-      const res = await window.forgeApi.rerunFromVault({
-        sourceRunId: activeVaultRunId,
-        model: selectedModel,
-        framework,
-        mode,
-        numCtx,
-        overrideGuard
-      });
-      if (res.preflight) {
-        setMemoryEstimate(res.preflight);
-      }
-      if (res.run) {
-        setActiveVaultRunId(res.run.id);
-        setActiveFolderPath(res.run.folderPath);
-        await refreshHistory(historySearch);
-      }
-    } finally {
-      setIsRunning(false);
-      refreshTelemetryAndGuard(selectedModel, numCtx, overrideGuard);
-    }
   };
 
   const handleCancel = async () => {
@@ -340,6 +446,8 @@ export const App: React.FC = () => {
     setActiveVaultRunId(detail.id);
     setActiveFolderPath(detail.folderPath);
     setPromptMarkdown(detail.promptMarkdown);
+    setColorOverrides({});
+    setChangeNotes('');
     setCapture({
       url: detail.url,
       domain: detail.domain,
@@ -355,7 +463,7 @@ export const App: React.FC = () => {
     setProgress({
       runId: detail.id,
       stage: 'complete',
-      message: `Loaded saved vault run (${detail.modelId} · ${detail.framework})`
+      message: `Loaded saved run (${detail.modelId} · ${detail.framework})`
     });
   };
 
@@ -369,53 +477,80 @@ export const App: React.FC = () => {
     await refreshHistory(historySearch);
   };
 
+  const hasResultOrActivity = Boolean(capture || promptMarkdown || progress || isRunning);
   const canAnalyze = Boolean(
-    selectedModel &&
-      url.trim().length > 0 &&
-      (!memoryEstimate?.blocked || overrideGuard)
+    url.trim().length > 0 &&
+      (selectedModel
+        ? !memoryEstimate?.blocked || overrideGuard
+        : (localManagerSnapshot?.localModels.length ?? 0) > 0)
   );
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0B0F14] text-slate-100">
-      <UrlBar
-        url={url}
-        onUrlChange={setUrl}
-        framework={framework}
-        onFrameworkChange={setFramework}
-        mode={mode}
-        onModeChange={setMode}
-        isRunning={isRunning}
-        canAnalyze={canAnalyze}
-        sidebarOpen={sidebarOpen}
-        historyCount={historyRuns.length}
-        onToggleSidebar={() => setSidebarOpen((o) => !o)}
-        onAnalyze={handleAnalyze}
-        onCancel={handleCancel}
-      />
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#090D12] text-slate-100">
+      {/* Quiet Minimalist Top Header (Only 3 Clean Controls) */}
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#1F2937] bg-[#0B0F14] px-4">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((o) => !o)}
+            title={sidebarOpen ? 'Hide Saved History' : 'Saved History'}
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              sidebarOpen
+                ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                : 'border-[#1F2937] bg-[#121821] text-slate-400 hover:border-slate-600 hover:text-slate-100'
+            }`}
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+            </svg>
+            {historyRuns.length > 0 && (
+              <span className="font-mono-code text-[10px]">{historyRuns.length}</span>
+            )}
+          </button>
 
-      <ModelSelector
-        runtimes={runtimes}
-        models={models}
-        localGgufModels={localManagerSnapshot?.localModels ?? []}
-        selectedModelUid={selectedModelUid}
-        onSelectModel={setSelectedModelUid}
-        onConnectLocalGguf={handleConnectLocalGguf}
-        connectingLocalPath={connectingLocalPath}
-        ollamaInstalled={ollamaInstalled}
-        startingOllama={startingOllama}
-        onStartOllama={handleStartOllama}
-        probingModels={probingModels}
-        onRefreshModels={refreshModels}
-        telemetry={telemetry}
-        memoryEstimate={memoryEstimate}
-        numCtx={numCtx}
-        onNumCtxChange={setNumCtx}
-        overrideGuard={overrideGuard}
-        onOverrideGuardChange={setOverrideGuard}
-        onOpenModels={() => setModelsModalOpen(true)}
-        onOpenDocs={() => setDocsOpen(true)}
-      />
+          <span className="text-xs font-semibold tracking-wide text-slate-200">
+            UI Prompt Forge
+          </span>
+        </div>
 
+        <div className="flex items-center gap-2">
+          <ModelSelector
+            runtimes={runtimes}
+            models={models}
+            localGgufModels={localManagerSnapshot?.localModels ?? []}
+            selectedModelUid={selectedModelUid}
+            onSelectModel={setSelectedModelUid}
+            onConnectLocalGguf={handleConnectLocalGguf}
+            connectingLocalPath={connectingLocalPath}
+            ollamaInstalled={ollamaInstalled}
+            startingOllama={startingOllama}
+            onStartOllama={handleStartOllama}
+            onRefreshModels={refreshModels}
+            telemetry={telemetry}
+            memoryEstimate={memoryEstimate}
+            mode={mode}
+            onModeChange={setMode}
+            numCtx={numCtx}
+            onNumCtxChange={setNumCtx}
+            overrideGuard={overrideGuard}
+            onOverrideGuardChange={setOverrideGuard}
+            onOpenModels={() => setModelsModalOpen(true)}
+          />
+
+          <button
+            type="button"
+            onClick={() => setDocsOpen(true)}
+            title="Documentation (README)"
+            aria-label="Open Documentation"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F2937] bg-[#121821] text-xs font-semibold text-slate-400 hover:border-slate-600 hover:text-white transition-colors cursor-pointer"
+          >
+            ?
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <HistorySidebar
           open={sidebarOpen}
@@ -425,28 +560,84 @@ export const App: React.FC = () => {
           onSearchChange={setHistorySearch}
           onSelectRun={handleSelectHistoryRun}
           onDeleteRun={handleDeleteHistoryRun}
+          onClose={() => setSidebarOpen(false)}
         />
 
-        <main className="grid flex-1 min-w-0 grid-cols-1 divide-y divide-[#1F2937] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-          <div className="min-h-0 overflow-hidden">
-            <CapturePreview
-              capture={capture}
-              isScraping={progress?.stage === 'airlock'}
-            />
-          </div>
-          <div className="min-h-0 overflow-hidden">
-            <PromptOutput
-              promptMarkdown={promptMarkdown}
-              progress={progress}
-              isRunning={isRunning}
-              activeVaultRunId={activeVaultRunId}
-              activeFolderPath={activeFolderPath}
-              canRerun={Boolean(selectedModel && (!memoryEstimate?.blocked || overrideGuard))}
-              onRerunWithSelectedModel={handleRerun}
-              onOpenFolder={(folder) => window.forgeApi?.openVaultFolder(folder)}
-              onExportPrompt={(runId) => window.forgeApi?.exportVaultPrompt(runId)}
-            />
-          </div>
+        <main className="flex-1 overflow-y-auto px-6 py-6">
+          {!hasResultOrActivity ? (
+            /* Clean Centered Launch State */
+            <div className="flex h-full min-h-[360px] flex-col items-center justify-center">
+              <UrlBar
+                url={url}
+                onUrlChange={setUrl}
+                framework={framework}
+                onFrameworkChange={setFramework}
+                isRunning={isRunning}
+                canAnalyze={canAnalyze}
+                centeredHero={true}
+                onAnalyze={handleAnalyze}
+                onCancel={handleCancel}
+              />
+
+              {!selectedModel && (localManagerSnapshot?.localModels.length ?? 0) === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setModelsModalOpen(true)}
+                  className="mt-4 text-xs text-sky-400 hover:text-sky-300 underline underline-offset-4 cursor-pointer"
+                >
+                  No local vision model yet — Download Qwen3-VL 4B directly
+                </button>
+              )}
+            </div>
+          ) : (
+            /* Centered Workspace Flow: URL Bar -> Color & Motion Editor -> Forged Prompt */
+            <div className="space-y-4 pb-8">
+              <UrlBar
+                url={url}
+                onUrlChange={setUrl}
+                framework={framework}
+                onFrameworkChange={setFramework}
+                isRunning={isRunning}
+                canAnalyze={canAnalyze}
+                centeredHero={false}
+                onAnalyze={handleAnalyze}
+                onCancel={handleCancel}
+              />
+
+              <CapturePreview
+                capture={capture}
+                colorOverrides={colorOverrides}
+                onChangeColorOverride={(key, from, to, role) =>
+                  setColorOverrides((prev) => ({ ...prev, [key]: { from, to, role } }))
+                }
+                onResetColorOverride={(key) =>
+                  setColorOverrides((prev) => {
+                    const next = { ...prev };
+                    delete next[key];
+                    return next;
+                  })
+                }
+                changeNotes={changeNotes}
+                onChangeNotes={setChangeNotes}
+                canReforgeWithAi={Boolean(selectedModel && activeVaultRunId)}
+                isRunning={isRunning}
+                onApplyQuickOverrides={handleApplyQuickOverrides}
+                onReforgeWithAi={() => handleRerun(true)}
+              />
+
+              <PromptOutput
+                promptMarkdown={promptMarkdown}
+                progress={progress}
+                isRunning={isRunning}
+                activeVaultRunId={activeVaultRunId}
+                activeFolderPath={activeFolderPath}
+                canRerun={Boolean(selectedModel && (!memoryEstimate?.blocked || overrideGuard))}
+                onRerunWithSelectedModel={() => handleRerun(false)}
+                onOpenFolder={(folder) => window.forgeApi?.openVaultFolder(folder)}
+                onExportPrompt={(runId) => window.forgeApi?.exportVaultPrompt(runId)}
+              />
+            </div>
+          )}
         </main>
       </div>
 

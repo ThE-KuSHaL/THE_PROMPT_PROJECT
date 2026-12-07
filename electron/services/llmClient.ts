@@ -2,7 +2,8 @@ import type {
   DesignTokens,
   DiscoveredModel,
   GenerationMode,
-  TargetFramework
+  TargetFramework,
+  UserPromptCustomization
 } from '../types';
 
 export interface LlmRunInput {
@@ -14,6 +15,7 @@ export interface LlmRunInput {
   designTokens: DesignTokens;
   domSkeleton: string;
   screenshotBase64?: string;
+  customization?: UserPromptCustomization;
   signal?: AbortSignal;
   onPassChange?: (pass: 1 | 2, statusMessage: string) => void;
   onToken?: (chunk: string, fullText: string, pass: 1 | 2) => void;
@@ -51,6 +53,23 @@ function getFrameworkGuidance(framework: TargetFramework): string {
   }
 }
 
+function formatCustomizationBlock(customization?: UserPromptCustomization): string {
+  if (!customization) return '';
+  const parts: string[] = [];
+  if (customization.colorOverrides && customization.colorOverrides.length > 0) {
+    parts.push(
+      'User Color Swaps (MUST apply these instead of original extracted hexes):',
+      ...customization.colorOverrides.map(
+        (c) => `- Replace ${c.role} color ${c.from} with ${c.to}`
+      )
+    );
+  }
+  if (customization.changeNotes && customization.changeNotes.trim()) {
+    parts.push(`User Requested Design Changes:\n${customization.changeNotes.trim()}`);
+  }
+  return parts.length > 0 ? `\n\n### Requested Customizations\n${parts.join('\n')}` : '';
+}
+
 export function buildSinglePassMessages(input: {
   framework: TargetFramework;
   url: string;
@@ -58,9 +77,10 @@ export function buildSinglePassMessages(input: {
   domSkeleton: string;
   isVision: boolean;
   screenshotBase64?: string;
+  customization?: UserPromptCustomization;
 }): ChatMessage[] {
   const systemPrompt = [
-    'You are a Principal Frontend Architect. Convert the captured web page evidence into a concrete, self-contained, copy-pasteable frontend engineering prompt that another coding agent can execute immediately.',
+    'You are a Principal Frontend Architect. Convert the captured web page evidence (multi-scroll screenshot, computed colors/typography, motion/animation telemetry, and pruned DOM) into a concrete, self-contained, copy-pasteable engineering prompt that a coding agent can execute immediately.',
     '',
     'Target Stack Requirements:',
     getFrameworkGuidance(input.framework),
@@ -68,25 +88,28 @@ export function buildSinglePassMessages(input: {
     'Strict Output Rules:',
     '1. Output clean, structured Markdown ONLY (no conversational preamble or meta commentary).',
     '2. Include these exact sections:',
-    '   - `## 1. Visual Hierarchy & Layout Architecture` (overall grid/flex geometry, proportions, spacing cadence, section-by-section breakdown)',
-    '   - `## 2. Design System & Exact Tokens` (palette hexes mapped to background/surface/text/accent/border, font families, type scale sizes/weights, radii, shadows)',
-    '   - `## 3. Component Breakdown & File Structure` (exact components/modules for the target stack)',
-    '   - `## 4. Navigation & Interactive States` (hover, focus-visible, active, mobile drawer/dropdown/tab behaviors)',
-    '   - `## 5. Responsive Breakpoints` (mobile <640px, tablet 768px, desktop 1280px+ layout shifts)',
-    '   - `## 6. Placeholder Content & Implementation Directives` (concrete instructions and constraints)',
+    '   - `## 1. Visual Hierarchy & Layout Architecture` (overall grid/flex geometry, proportions, spacing cadence, top-to-bottom section breakdown)',
+    '   - `## 2. Design System & Exact Tokens` (palette hexes mapped to background/surface/text/accent/border, font families, type scale sizes/weights, radii, shadows; honor any User Color Swaps)',
+    '   - `## 3. Motion, Transitions & Scroll Choreography` (exact CSS transitions, `@keyframes` animations, hover micro-interactions, and scroll-reveal behaviors observed)',
+    '   - `## 4. Component Breakdown & File Structure` (exact components/modules for the target stack)',
+    '   - `## 5. Responsive Breakpoints & Interactive States` (mobile <640px, tablet 768px, desktop 1280px+ shifts, focus/active/drawer states)',
+    '   - `## 6. Placeholder Content & Implementation Directives` (concrete build constraints and any User Requested Design Changes)',
     '3. IP & Copyright Safety: Replace all proprietary brand names, logos, taglines, and marketing copy with neutral placeholder branding and domain-analogous sample copy (e.g., "Acme Cloud", placeholder metrics). Never instruct copying copyrighted text or SVG logos verbatim.',
-    '4. Ground every color hex, font stack, layout column count, and UI section strictly in the provided screenshot, computed design tokens, and DOM skeleton.'
+    '4. Ground every color hex, font stack, transition, layout column count, and UI section strictly in the provided screenshot, computed tokens, motion telemetry, and DOM skeleton.'
   ].join('\n');
 
+  const scrollStops = input.designTokens.motion?.scrollStopsCaptured ?? 1;
   const visionNote = input.isVision
-    ? 'Attached: full-viewport desktop screenshot (1280x800).'
-    : 'NOTE: Text-only model active (no screenshot attached). Rely closely on computed design tokens and DOM skeleton; visual layout fidelity may be reduced.';
+    ? scrollStops > 1
+      ? `Attached: vertical stitched multi-scroll capture (${scrollStops} viewport stops from Top Hero -> Mid Sections -> Lower/Footer).`
+      : 'Attached: full-viewport desktop screenshot (1280x800).'
+    : 'NOTE: Text-only model active (no screenshot attached). Rely closely on computed design tokens, motion telemetry, and DOM skeleton.';
 
   const userText = [
     `Reference URL domain context: ${new URL(input.url).hostname}`,
     visionNote,
     '',
-    '### Computed Design Tokens (`design-tokens.json`)',
+    '### Computed Design Tokens & Motion Telemetry (`design-tokens.json`)',
     '```json',
     JSON.stringify(input.designTokens, null, 2),
     '```',
@@ -95,6 +118,7 @@ export function buildSinglePassMessages(input: {
     '```html',
     input.domSkeleton,
     '```',
+    formatCustomizationBlock(input.customization),
     '',
     `Produce the complete engineering build prompt targeting **${input.framework}**.`
   ].join('\n');
@@ -115,24 +139,26 @@ export function buildTwoPassSpecMessages(input: {
   domSkeleton: string;
   isVision: boolean;
   screenshotBase64?: string;
+  customization?: UserPromptCustomization;
 }): ChatMessage[] {
   const systemPrompt = [
-    'You are a Principal UI Systems Analyst. Extract a compact, strictly factual JSON UI specification from the webpage screenshot, computed tokens, and DOM skeleton.',
+    'You are a Principal UI Systems Analyst. Extract a compact, strictly factual JSON UI specification from the webpage multi-scroll screenshot, computed tokens, motion telemetry, and DOM skeleton.',
     'Respond with valid JSON ONLY (no markdown prose outside JSON). Replace proprietary brand names/copy with neutral placeholder descriptions.',
-    'Required JSON keys: { "layoutModel", "colorTokens", "typography", "radiiAndShadows", "sections": [{ "name", "layout", "elements", "spacing" }], "navigation", "interactiveStates", "responsiveBehavior", "recommendedComponents" }.'
+    'Required JSON keys: { "layoutModel", "colorTokens", "typography", "radiiAndShadows", "motionAndTransitions": { "scrollBehavior", "transitions", "animations", "hoverStates", "scrollReveals" }, "sections": [{ "name", "layout", "elements", "spacing" }], "navigation", "responsiveBehavior", "recommendedComponents" }.'
   ].join('\n');
 
   const userText = [
     `Reference host: ${new URL(input.url).hostname}`,
     input.isVision
-      ? 'Screenshot attached (1280x800).'
+      ? 'Multi-scroll desktop screenshot attached.'
       : 'No image attached (text-only model). Infer layout from tokens + DOM skeleton.',
     '',
-    'Computed Design Tokens:',
+    'Computed Design Tokens & Motion:',
     JSON.stringify(input.designTokens),
     '',
     'DOM Skeleton:',
-    input.domSkeleton
+    input.domSkeleton,
+    formatCustomizationBlock(input.customization)
   ].join('\n');
 
   return [
@@ -149,20 +175,21 @@ export function buildTwoPassPromptMessages(input: {
   framework: TargetFramework;
   specJson: string;
   designTokens: DesignTokens;
+  customization?: UserPromptCustomization;
 }): ChatMessage[] {
   const systemPrompt = [
-    'You are a Principal Frontend Architect. Convert the structured UI Specification JSON and computed design tokens into a thorough, copy-pasteable engineering prompt.',
+    'You are a Principal Frontend Architect. Convert the structured UI Specification JSON, computed design tokens, and motion telemetry into a thorough, copy-pasteable engineering prompt.',
     '',
     getFrameworkGuidance(input.framework),
     '',
     'Required Markdown sections:',
     '- `## 1. Visual Hierarchy & Layout Architecture`',
     '- `## 2. Design System & Exact Tokens`',
-    '- `## 3. Component Breakdown & File Structure`',
-    '- `## 4. Navigation & Interactive States`',
-    '- `## 5. Responsive Breakpoints`',
+    '- `## 3. Motion, Transitions & Scroll Choreography`',
+    '- `## 4. Component Breakdown & File Structure`',
+    '- `## 5. Responsive Breakpoints & Interactive States`',
     '- `## 6. Placeholder Content & Implementation Directives`',
-    'Ensure zero proprietary brand names or copyrighted copy are preserved; use neutral placeholders.'
+    'Ensure zero proprietary brand names or copyrighted copy are preserved; use neutral placeholders and honor any User Color Swaps / Design Changes.'
   ].join('\n');
 
   const userText = [
@@ -173,7 +200,7 @@ export function buildTwoPassPromptMessages(input: {
     input.specJson,
     '```',
     '',
-    '### Exact Color & Typography Tokens',
+    '### Exact Color, Typography & Motion Tokens',
     '```json',
     JSON.stringify(
       {
@@ -181,12 +208,14 @@ export function buildTwoPassPromptMessages(input: {
         fontFamilies: input.designTokens.fontFamilies,
         typographyScale: input.designTokens.typographyScale,
         borderRadii: input.designTokens.borderRadii,
-        boxShadows: input.designTokens.boxShadows
+        boxShadows: input.designTokens.boxShadows,
+        motion: input.designTokens.motion
       },
       null,
       2
     ),
     '```',
+    formatCustomizationBlock(input.customization),
     '',
     'Write the complete frontend engineering prompt in Markdown.'
   ].join('\n');
@@ -431,7 +460,8 @@ export async function generatePromptWithLocalLlm(input: LlmRunInput): Promise<Ll
         designTokens: input.designTokens,
         domSkeleton: input.domSkeleton,
         isVision: input.model.isVision,
-        screenshotBase64: input.screenshotBase64
+        screenshotBase64: input.screenshotBase64,
+        customization: input.customization
       });
 
       const promptMarkdown = await runChatCompletion({
@@ -453,7 +483,8 @@ export async function generatePromptWithLocalLlm(input: LlmRunInput): Promise<Ll
       designTokens: input.designTokens,
       domSkeleton: input.domSkeleton,
       isVision: input.model.isVision,
-      screenshotBase64: input.screenshotBase64
+      screenshotBase64: input.screenshotBase64,
+      customization: input.customization
     });
 
     const specJson = await runChatCompletion({
@@ -469,7 +500,8 @@ export async function generatePromptWithLocalLlm(input: LlmRunInput): Promise<Ll
     const pass2Messages = buildTwoPassPromptMessages({
       framework: input.framework,
       specJson,
-      designTokens: input.designTokens
+      designTokens: input.designTokens,
+      customization: input.customization
     });
 
     const promptMarkdown = await runChatCompletion({

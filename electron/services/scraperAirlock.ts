@@ -628,6 +628,26 @@ export function pruneDomHtml(
   };
 }
 
+const MOTION_BASELINE_SCRIPT = `(() => {
+  const baseline = [];
+  const targets = Array.from(document.querySelectorAll('section, article, main > div, [class*="card"], [class*="hero"], [data-aos], [style*="opacity"], [style*="transform"]')).slice(0, 120);
+  targets.forEach((el, idx) => {
+    const cs = getComputedStyle(el);
+    el.setAttribute('data-upf-track', String(idx));
+    baseline.push({
+      id: String(idx),
+      label: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : ''),
+      opacity: cs.opacity,
+      transform: cs.transform
+    });
+  });
+  window.__upfMotionBaseline = baseline;
+  return {
+    scrollHeight: Math.max(document.documentElement.scrollHeight || 0, document.body ? document.body.scrollHeight : 0),
+    viewportHeight: window.innerHeight || 800
+  };
+})()`;
+
 const IN_PAGE_EXTRACT_SCRIPT = `(() => {
   const rgbToHex = (raw) => {
     if (!raw || raw === 'transparent') return null;
@@ -651,13 +671,15 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
 
   const body = document.body;
   const bodyText = body ? (body.innerText || body.textContent || '') : '';
-  const allEls = Array.from(document.querySelectorAll('body, body *')).slice(0, 450);
+  const allEls = Array.from(document.querySelectorAll('body, body *')).slice(0, 480);
 
   let visibleElementCount = 0;
   const radiiSet = new Set();
   const shadowSet = new Set();
   const fontSet = new Set();
   const layoutPrimitives = [];
+  const transitionsMap = new Map();
+  const animationsMap = new Map();
 
   const bodyCs = body ? getComputedStyle(body) : null;
   if (bodyCs) {
@@ -682,13 +704,32 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
     if (bgHex) {
       const mRgb = cs.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
       const sat = mRgb ? Math.max(+mRgb[1], +mRgb[2], +mRgb[3]) - Math.min(+mRgb[1], +mRgb[2], +mRgb[3]) : 0;
-      const isAccentEl = tag === 'button' || tag === 'a' || el.getAttribute('role') === 'button' || (sat > 45 && rect.height < 120);
       const isCanvas = rect.width * rect.height > window.innerWidth * window.innerHeight * 0.55;
-      addColor(bgHex, isAccentEl ? 'accent' : isCanvas ? 'background' : 'surface', isAccentEl ? 8 : areaWeight);
+      const isInteractive = tag === 'button' || tag === 'a' || el.getAttribute('role') === 'button';
+      const isAccentEl = !isCanvas && (sat >= 50 || (isInteractive && sat >= 25));
+      addColor(bgHex, isAccentEl ? 'accent' : isCanvas ? 'background' : 'surface', isAccentEl ? (isInteractive ? 18 : 12) : areaWeight);
+    }
+
+    // Extract accent colors from CSS gradients (common on hero CTAs & highlights)
+    if (cs.backgroundImage && cs.backgroundImage.includes('gradient')) {
+      const gradMatches = cs.backgroundImage.match(/rgba?\\(\\d+,\\s*\\d+,\\s*\\d+(?:,\\s*[\\d.]+)?\\)/gi) || [];
+      for (const gm of gradMatches.slice(0, 3)) {
+        const gHex = rgbToHex(gm);
+        if (gHex) {
+          const gmRgb = gm.match(/(\\d+),\\s*(\\d+),\\s*(\\d+)/);
+          const gSat = gmRgb ? Math.max(+gmRgb[1], +gmRgb[2], +gmRgb[3]) - Math.min(+gmRgb[1], +gmRgb[2], +gmRgb[3]) : 0;
+          addColor(gHex, gSat >= 45 ? 'accent' : 'surface', gSat >= 45 ? 14 : 4);
+        }
+      }
     }
 
     const txtHex = rgbToHex(cs.color);
-    if (txtHex) addColor(txtHex, 'text', 2);
+    if (txtHex) {
+      const tRgb = cs.color.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+      const tSat = tRgb ? Math.max(+tRgb[1], +tRgb[2], +tRgb[3]) - Math.min(+tRgb[1], +tRgb[2], +tRgb[3]) : 0;
+      const isAccentText = tSat >= 65 && (tag === 'a' || tag === 'button' || tag === 'span' || tag === 'strong');
+      addColor(txtHex, isAccentText ? 'accent' : 'text', isAccentText ? 8 : 2);
+    }
 
     const borderHex = rgbToHex(cs.borderTopColor);
     if (borderHex && parseFloat(cs.borderTopWidth || '0') > 0) {
@@ -705,6 +746,36 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
       shadowSet.add(cs.boxShadow);
     }
 
+    // Extract CSS transitions
+    if (cs.transitionDuration && cs.transitionDuration !== '0s' && transitionsMap.size < 10) {
+      const prop = cs.transitionProperty || 'all';
+      const dur = cs.transitionDuration;
+      const timing = cs.transitionTimingFunction || 'ease';
+      const key = prop + '|' + dur + '|' + timing;
+      if (!transitionsMap.has(key)) {
+        transitionsMap.set(key, {
+          property: prop.slice(0, 60),
+          duration: dur.slice(0, 24),
+          timingFunction: timing.slice(0, 40),
+          sampleTag: tag + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : '')
+        });
+      }
+    }
+
+    // Extract active CSS animations
+    if (cs.animationName && cs.animationName !== 'none' && cs.animationDuration !== '0s' && animationsMap.size < 8) {
+      const key = cs.animationName + '|' + cs.animationDuration;
+      if (!animationsMap.has(key)) {
+        animationsMap.set(key, {
+          name: cs.animationName.slice(0, 48),
+          duration: cs.animationDuration.slice(0, 24),
+          timingFunction: (cs.animationTimingFunction || 'ease').slice(0, 40),
+          iterationCount: (cs.animationIterationCount || '1').slice(0, 16),
+          sampleTag: tag
+        });
+      }
+    }
+
     if ((cs.display === 'grid' || cs.display === 'flex') && layoutPrimitives.length < 10 && rect.width > 240 && rect.height > 40) {
       layoutPrimitives.push({
         tag,
@@ -715,6 +786,51 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
         gap: cs.gap && cs.gap !== 'normal' ? cs.gap : undefined,
         maxWidth: cs.maxWidth && cs.maxWidth !== 'none' ? cs.maxWidth : undefined
       });
+    }
+  }
+
+  // Inspect accessible stylesheets for @keyframes and :hover motion rules
+  const keyframesSet = new Set();
+  const hoverEffectsSet = new Set();
+  try {
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue; // skip cross-origin CORS stylesheets safely
+      }
+      if (!rules) continue;
+      for (const rule of Array.from(rules).slice(0, 400)) {
+        if (rule.type === CSSRule.KEYFRAMES_RULE && rule.name && keyframesSet.size < 12) {
+          keyframesSet.add(rule.name);
+        } else if (rule.selectorText && rule.selectorText.includes(':hover') && hoverEffectsSet.size < 10) {
+          const cssText = rule.style ? rule.style.cssText : '';
+          if (/(transform|opacity|box-shadow|background|border-color|scale|translate)/i.test(cssText)) {
+            hoverEffectsSet.add(rule.selectorText.slice(0, 45) + ' -> ' + cssText.slice(0, 90));
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore stylesheet parsing errors
+  }
+
+  // Compare post-scroll state against pre-scroll baseline for scroll-triggered animations
+  const scrollRevealSamples = [];
+  let scrollRevealsCount = 0;
+  if (Array.isArray(window.__upfMotionBaseline)) {
+    for (const prev of window.__upfMotionBaseline) {
+      const el = document.querySelector('[data-upf-track="' + prev.id + '"]');
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.opacity !== prev.opacity || cs.transform !== prev.transform) {
+        scrollRevealsCount += 1;
+        if (scrollRevealSamples.length < 6) {
+          scrollRevealSamples.push(prev.label + ' (opacity ' + prev.opacity + '->' + cs.opacity + ')');
+        }
+      }
+      el.removeAttribute('data-upf-track');
     }
   }
 
@@ -739,10 +855,24 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
     pickTypography('button, a[class*="btn"]', 'button')
   ].filter(Boolean);
 
-  // Deduplicate colors prioritizing higher weight per role
-  const topColors = Array.from(colorCounts.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 14);
+  const sortedColors = Array.from(colorCounts.values()).sort((a, b) => b.count - a.count);
+  const picked = [];
+  const seenHex = new Set();
+  for (const role of ['background', 'accent', 'text', 'surface', 'border']) {
+    const match = sortedColors.find((c) => c.role === role && !seenHex.has(c.hex));
+    if (match) {
+      picked.push(match);
+      seenHex.add(match.hex);
+    }
+  }
+  for (const c of sortedColors) {
+    if (picked.length >= 14) break;
+    if (!seenHex.has(c.hex)) {
+      picked.push(c);
+      seenHex.add(c.hex);
+    }
+  }
+  const topColors = picked;
 
   const hasTurnstileWidget = Boolean(
     document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare.com"], input[name="cf-turnstile-response"]')
@@ -750,6 +880,8 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
   const hasRecaptchaOrHcaptchaWall = Boolean(
     document.querySelector('.g-recaptcha, .h-captcha, iframe[src*="recaptcha"], iframe[src*="hcaptcha"]')
   );
+
+  const pageHeightPx = Math.max(document.documentElement.scrollHeight || 0, body ? body.scrollHeight : 0);
 
   return {
     title: document.title || '',
@@ -767,10 +899,74 @@ const IN_PAGE_EXTRACT_SCRIPT = `(() => {
       typographyScale,
       borderRadii: Array.from(radiiSet),
       boxShadows: Array.from(shadowSet),
-      layoutPrimitives
+      layoutPrimitives,
+      motion: {
+        scrollBehavior: htmlCs.scrollBehavior || 'auto',
+        pageHeightPx,
+        scrollStopsCaptured: 1,
+        transitions: Array.from(transitionsMap.values()),
+        animations: Array.from(animationsMap.values()),
+        keyframes: Array.from(keyframesSet),
+        hoverEffects: Array.from(hoverEffectsSet),
+        scrollRevealsCount,
+        scrollRevealSamples
+      }
     }
   };
 })()`;
+
+function stitchCaptureFrames(
+  frames: Electron.NativeImage[],
+  nativeImageApi: typeof import('electron').nativeImage
+): Electron.NativeImage {
+  const validFrames = frames.filter((f) => !f.isEmpty());
+  if (validFrames.length === 0) {
+    return frames[0];
+  }
+  if (validFrames.length === 1) {
+    const single = validFrames[0];
+    const sz = single.getSize();
+    return sz.width > MAX_SCREENSHOT_WIDTH
+      ? single.resize({ width: MAX_SCREENSHOT_WIDTH, quality: 'good' })
+      : single;
+  }
+
+  // Stitch up to 3 viewport scroll captures vertically at 1024px width to stay lean for vision models
+  const targetWidth = 1024;
+  const dividerHeight = 4;
+  const dividerRow = Buffer.alloc(targetWidth * 4);
+  for (let i = 0; i < dividerRow.length; i += 4) {
+    // BGRA for #1F2937
+    dividerRow[i] = 0x37;
+    dividerRow[i + 1] = 0x29;
+    dividerRow[i + 2] = 0x1f;
+    dividerRow[i + 3] = 0xff;
+  }
+  const dividerBuf = Buffer.concat(Array.from({ length: dividerHeight }, () => dividerRow));
+
+  const segments: Buffer[] = [];
+  let totalHeight = 0;
+
+  for (let idx = 0; idx < validFrames.length; idx++) {
+    const resized = validFrames[idx].resize({ width: targetWidth, quality: 'good' });
+    const sz = resized.getSize();
+    const bmp = resized.toBitmap();
+    if (sz.height <= 0 || bmp.length !== sz.width * sz.height * 4) {
+      return validFrames[0].resize({ width: MAX_SCREENSHOT_WIDTH, quality: 'good' });
+    }
+    if (idx > 0) {
+      segments.push(dividerBuf);
+      totalHeight += dividerHeight;
+    }
+    segments.push(bmp);
+    totalHeight += sz.height;
+  }
+
+  return nativeImageApi.createFromBitmap(Buffer.concat(segments), {
+    width: targetWidth,
+    height: totalHeight
+  });
+}
 
 export interface ScrapeAirlockOptions {
   url: string;
@@ -786,7 +982,7 @@ export async function scrapeUrlInAirlock(options: ScrapeAirlockOptions): Promise
 
   // Lazy-require Electron so pure utilities remain testable under Vitest without Electron runtime
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { BrowserWindow, session } = require('electron') as typeof import('electron');
+  const { BrowserWindow, nativeImage, session } = require('electron') as typeof import('electron');
 
   const partition = `airlock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const scraperSession = session.fromPartition(partition, { cache: true });
@@ -885,14 +1081,52 @@ export async function scrapeUrlInAirlock(options: ScrapeAirlockOptions): Promise
 
     await Promise.race([loadPromise, timeoutPromise]);
 
-    // Wait hydration settle window (capped within remaining timeout)
-    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    // Wait initial hydration settle window
+    await new Promise((resolve) => setTimeout(resolve, Math.min(settleMs, 1200)));
 
     if (win.isDestroyed()) {
       throw new Error('Scraper window closed unexpectedly before extraction.');
     }
 
-    // Extract design tokens + DOM + block signals
+    // Record pre-scroll opacity/transform baseline & measure scrollHeight
+    const pageGeometry = (await win.webContents.executeJavaScript(MOTION_BASELINE_SCRIPT, true)) as {
+      scrollHeight: number;
+      viewportHeight: number;
+    };
+
+    const captureFrame = async (): Promise<Electron.NativeImage> => {
+      win.webContents.invalidate();
+      let img = await win.webContents.capturePage();
+      if (img.isEmpty()) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        img = await win.webContents.capturePage();
+      }
+      return img;
+    };
+
+    const capturedFrames: Electron.NativeImage[] = [await captureFrame()];
+
+    // Multi-stop smooth scroll through page to trigger lazy sections, scroll animations & capture mid/lower layout
+    if (pageGeometry.scrollHeight > pageGeometry.viewportHeight * 1.35) {
+      const midY = Math.round((pageGeometry.scrollHeight - pageGeometry.viewportHeight) * 0.45);
+      const bottomY = Math.max(midY + 250, pageGeometry.scrollHeight - pageGeometry.viewportHeight);
+
+      await win.webContents.executeJavaScript(
+        `window.scrollTo({ top: ${midY}, behavior: 'smooth' });`,
+        true
+      );
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      capturedFrames.push(await captureFrame());
+
+      await win.webContents.executeJavaScript(
+        `window.scrollTo({ top: ${bottomY}, behavior: 'smooth' });`,
+        true
+      );
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      capturedFrames.push(await captureFrame());
+    }
+
+    // Extract design tokens + motion/transitions/scroll reveals + DOM + block signals
     const extracted = (await win.webContents.executeJavaScript(IN_PAGE_EXTRACT_SCRIPT, true)) as {
       title: string;
       bodyText: string;
@@ -902,6 +1136,10 @@ export async function scrapeUrlInAirlock(options: ScrapeAirlockOptions): Promise
       hasRecaptchaOrHcaptchaWall: boolean;
       tokens: DesignTokens;
     };
+
+    if (extracted.tokens.motion) {
+      extracted.tokens.motion.scrollStopsCaptured = capturedFrames.length;
+    }
 
     const blockReason = detectBlockedOrEmptyPage({
       title: extracted.title,
@@ -916,18 +1154,9 @@ export async function scrapeUrlInAirlock(options: ScrapeAirlockOptions): Promise
       throw new AirlockBlockedError(blockReason);
     }
 
-    // Capture offscreen page screenshot & resize to max 1280px, JPEG q82
-    win.webContents.invalidate();
-    let image = await win.webContents.capturePage();
-    if (image.isEmpty()) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      image = await win.webContents.capturePage();
-    }
-    const size = image.getSize();
-    if (size.width > MAX_SCREENSHOT_WIDTH) {
-      image = image.resize({ width: MAX_SCREENSHOT_WIDTH, quality: 'good' });
-    }
-    const jpegBuffer = image.toJPEG(SCREENSHOT_JPEG_QUALITY);
+    // Stitch multi-scroll viewport captures cleanly and compress to JPEG q82
+    const stitchedImage = stitchCaptureFrames(capturedFrames, nativeImage);
+    const jpegBuffer = stitchedImage.toJPEG(SCREENSHOT_JPEG_QUALITY);
 
     const { skeleton, domChars, domTokensEst } = pruneDomHtml(extracted.html, MAX_DOM_SKELETON_CHARS);
 

@@ -1,18 +1,14 @@
 import React from 'react';
-import type { GenerationMode, TargetFramework } from '../types';
+import type { TargetFramework } from '../types';
 
 interface UrlBarProps {
   url: string;
   onUrlChange: (value: string) => void;
   framework: TargetFramework;
   onFrameworkChange: (fw: TargetFramework) => void;
-  mode: GenerationMode;
-  onModeChange: (mode: GenerationMode) => void;
   isRunning: boolean;
   canAnalyze: boolean;
-  sidebarOpen: boolean;
-  historyCount: number;
-  onToggleSidebar: () => void;
+  centeredHero: boolean;
   onAnalyze: () => void;
   onCancel: () => void;
 }
@@ -37,13 +33,9 @@ export const UrlBar: React.FC<UrlBarProps> = ({
   onUrlChange,
   framework,
   onFrameworkChange,
-  mode,
-  onModeChange,
   isRunning,
   canAnalyze,
-  sidebarOpen,
-  historyCount,
-  onToggleSidebar,
+  centeredHero,
   onAnalyze,
   onCancel
 }) => {
@@ -60,115 +52,99 @@ export const UrlBar: React.FC<UrlBarProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-wrap items-center gap-2 border-b border-[#1F2937] bg-[#0E141D] px-3 py-2.5"
+      className={`w-full transition-all duration-200 ${
+        centeredHero ? 'max-w-2xl mx-auto' : 'max-w-4xl mx-auto'
+      }`}
     >
-      <button
-        type="button"
-        onClick={onToggleSidebar}
-        title={sidebarOpen ? 'Hide Vault History' : 'Show Vault History'}
-        className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-          sidebarOpen
-            ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
-            : 'border-[#1F2937] bg-[#121821] text-slate-300 hover:border-slate-600 hover:text-white'
-        }`}
-      >
-        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <line x1="9" y1="3" x2="9" y2="21" />
-        </svg>
-        <span>Vault</span>
-        <span className="rounded bg-[#1A2230] px-1.5 py-0.2 font-mono-code text-[10px] text-slate-400">
-          {historyCount}
-        </span>
-      </button>
+      {centeredHero && (
+        <div className="mb-5 text-center space-y-1.5">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-100">
+            Reverse-engineer any site into an agent prompt
+          </h1>
+          <p className="text-xs text-slate-400">
+            Scrolls the page, inspects colors &amp; animations, then runs locally on your GPU.
+          </p>
+        </div>
+      )}
 
-      <div className="flex items-center gap-2 pr-1">
-        <div className="flex h-6 w-6 items-center justify-center rounded bg-sky-500/15 border border-sky-500/30 text-sky-400">
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+      <div className="flex items-center gap-2 rounded-xl border border-[#1F2937] bg-[#111722] p-1.5 shadow-lg focus-within:border-sky-500/60 transition-colors">
+        <div className="pl-2.5 text-slate-500">
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
           </svg>
         </div>
-        <span className="hidden text-xs font-semibold tracking-wide text-slate-200 sm:inline">
-          UI Prompt Forge
-        </span>
-      </div>
 
-      <div className="relative flex-1 min-w-[240px]">
         <input
           type="text"
           value={url}
           onChange={(e) => onUrlChange(e.target.value)}
           disabled={isRunning}
-          placeholder="https://linear.app or any public website URL..."
+          placeholder="Paste public URL (e.g. https://linear.app)"
           aria-label="Target Website URL"
-          className="w-full rounded-md border border-[#1F2937] bg-[#0B0F14] px-3 py-1.5 text-sm text-slate-100 placeholder-slate-500 font-mono-code focus:border-sky-500 focus:outline-none disabled:opacity-60"
+          className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-sm text-slate-100 placeholder-slate-500 font-mono-code focus:outline-none disabled:opacity-60"
         />
+
+        <div className="relative">
+          <select
+            value={framework}
+            onChange={(e) => onFrameworkChange(e.target.value as TargetFramework)}
+            disabled={isRunning}
+            aria-label="Target Framework"
+            className="appearance-none rounded-lg border border-[#1F2937] bg-[#0B0F14] pl-2.5 pr-7 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600 focus:border-sky-500 focus:outline-none disabled:opacity-60 cursor-pointer"
+          >
+            {FRAMEWORKS.map((fw) => (
+              <option key={fw} value={fw}>
+                {fw}
+              </option>
+            ))}
+          </select>
+          <svg
+            className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </div>
+
+        {isRunning ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition-colors cursor-pointer"
+          >
+            <span className="h-2 w-2 rounded-xs bg-rose-400" />
+            Cancel
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!canAnalyze}
+            className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-[#192231] disabled:text-slate-400 transition-colors cursor-pointer"
+          >
+            Analyze
+          </button>
+        )}
       </div>
 
-      <select
-        value={framework}
-        onChange={(e) => onFrameworkChange(e.target.value as TargetFramework)}
-        disabled={isRunning}
-        aria-label="Target Framework"
-        className="rounded-md border border-[#1F2937] bg-[#121821] px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none disabled:opacity-60"
-      >
-        {FRAMEWORKS.map((fw) => (
-          <option key={fw} value={fw}>
-            {fw}
-          </option>
-        ))}
-      </select>
-
-      <div
-        className="flex items-center rounded-md border border-[#1F2937] bg-[#0B0F14] p-0.5"
-        role="group"
-        aria-label="Generation Mode"
-      >
-        <button
-          type="button"
-          disabled={isRunning}
-          onClick={() => onModeChange('single-pass')}
-          title="Fast Single-Pass: sends screenshot + tokens + DOM in one pass"
-          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-            mode === 'single-pass'
-              ? 'bg-[#1D2838] text-sky-300 shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Single-Pass
-        </button>
-        <button
-          type="button"
-          disabled={isRunning}
-          onClick={() => onModeChange('two-pass')}
-          title="Two-Pass Precision (for 4B models): extracts structured JSON UI spec first, then generates prompt"
-          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-            mode === 'two-pass'
-              ? 'bg-[#1D2838] text-sky-300 shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Two-Pass
-        </button>
-      </div>
-
-      {isRunning ? (
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition-colors"
-        >
-          <span className="h-2 w-2 rounded-sm bg-rose-400" />
-          Cancel
-        </button>
-      ) : (
-        <button
-          type="submit"
-          disabled={!canAnalyze}
-          className="flex items-center gap-1.5 rounded-md bg-sky-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 transition-colors"
-        >
-          <span>Analyze</span>
-        </button>
+      {centeredHero && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-500">
+          <span>Try:</span>
+          {['https://linear.app', 'https://vite.dev', 'https://news.ycombinator.com'].map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              onClick={() => onUrlChange(sample)}
+              className="rounded-md border border-[#1F2937] bg-[#0E141D] px-2 py-0.5 font-mono-code text-[11px] text-slate-400 hover:border-slate-600 hover:text-slate-200 transition-colors cursor-pointer"
+            >
+              {sample.replace('https://', '')}
+            </button>
+          ))}
+        </div>
       )}
     </form>
   );

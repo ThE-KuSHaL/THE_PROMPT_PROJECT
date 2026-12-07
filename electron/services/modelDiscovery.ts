@@ -341,18 +341,30 @@ export async function discoverLocalModels(options: {
         return {
           ...m,
           isVision: managed.isVision || m.isVision,
-          sizeBytes
+          sizeBytes,
+          residentVramMB: managed.residentVramMB
         };
       }
       return m;
     });
   }
 
-  // Sort vision-capable models first, then lighter parameter footprint first (fits 6 GB VRAM), then alphabetically
+  // Prioritize capable 3B–4.5B Pure-VRAM Vision models first, then other vision models, then text models
+  const modelScore = (m: DiscoveredModel): number => {
+    const p = m.parameterSizeB ?? 7;
+    if (m.isVision) {
+      if (p >= 2.5 && p <= 4.5) return 0; // Optimal 3B-4B Pure-VRAM Vision tier
+      if (p > 4.5 && p <= 8.5) return 1;
+      if (p >= 1.5 && p < 2.5) return 2;
+      if (p < 1.5) return 3; // Ultra-tiny 0.5B captioners below 3B-4B models
+      return 4;
+    }
+    return 10 + p;
+  };
+
   const models = rawModels.sort((a, b) => {
-    if (a.isVision !== b.isVision) return a.isVision ? -1 : 1;
-    const sizeDiff = (a.parameterSizeB ?? 99) - (b.parameterSizeB ?? 99);
-    if (Math.abs(sizeDiff) > 0.1) return sizeDiff;
+    const diff = modelScore(a) - modelScore(b);
+    if (diff !== 0) return diff;
     return a.name.localeCompare(b.name);
   });
 

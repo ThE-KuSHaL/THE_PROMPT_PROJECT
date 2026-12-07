@@ -55,6 +55,7 @@
   },
   "linux": {
     "category": "Development",
+    "executableName": "ui-prompt-forge",
     "maintainer": "ThE-KuSHaL <1973jagadeesh.h.m.j@gmail.com>",
     "target": [
       {

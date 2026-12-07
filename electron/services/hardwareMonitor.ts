@@ -258,14 +258,16 @@ export function evaluatePreFlightMemory(
   const kvCacheMB = estimateKvCacheMB(specs.activeParameterSizeB, numCtx, model.isVision);
   const totalEstimatedMB = modelWeightMB + mmprojMB + kvCacheMB;
 
-  // Determine VRAM ceiling
+  // Determine VRAM ceiling (add back residentVramMB if Managed llama-server already allocated this model into VRAM)
+  const residentVramMB = Math.max(0, model.residentVramMB ?? 0);
   let vramCeilingMB: number | null = null;
   if (telemetry.hasDiscreteVram && telemetry.vramFreeMB !== null && telemetry.vramTotalMB !== null) {
+    const effectiveVramFreeMB = Math.min(telemetry.vramTotalMB, telemetry.vramFreeMB + residentVramMB);
     if (telemetry.vramTotalMB <= 6656) {
       // Strict 5.0 GB ceiling on 6 GB cards so display/WDDM does not page into DDR5
-      vramCeilingMB = Math.min(telemetry.vramFreeMB, VRAM_CEILING_6GB_MB);
+      vramCeilingMB = Math.min(effectiveVramFreeMB, VRAM_CEILING_6GB_MB);
     } else {
-      vramCeilingMB = Math.max(0, telemetry.vramFreeMB - 512);
+      vramCeilingMB = Math.max(0, effectiveVramFreeMB - 512);
     }
   }
 
@@ -289,7 +291,10 @@ export function evaluatePreFlightMemory(
         vramCeilingMB,
         ramHeadroomAfterMB: telemetry.ramFreeMB,
         overrunMB: 0,
-        reason: `Fits inside free VRAM (${totalEstimatedMB} MB <= ${vramCeilingMB} MB ceiling). Fast pure-GPU path.`,
+        reason:
+          residentVramMB > 0
+            ? `Loaded in VRAM (~${residentVramMB} MB resident; ${telemetry.vramFreeMB} MB free headroom left). Fast pure-GPU path.`
+            : `Fits inside free VRAM (${totalEstimatedMB} MB <= ${vramCeilingMB} MB ceiling). Fast pure-GPU path.`,
         recommendations: []
       };
     }

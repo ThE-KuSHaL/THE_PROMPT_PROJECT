@@ -121,28 +121,28 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             <button
               type="button"
               onClick={onAddSearchPath}
-              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer"
             >
               + Add Folder...
             </button>
             <button
               type="button"
               onClick={onOpenModelsFolder}
-              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer"
             >
               Open Models Folder
             </button>
             <button
               type="button"
               onClick={onRefresh}
-              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer"
             >
               Rescan All Paths
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+              className="rounded-md border border-[#1F2937] bg-[#0B0F14] px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer"
             >
               Close (Esc)
             </button>
@@ -286,11 +286,11 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                         </div>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-500">Not downloaded yet</span>
+                          <span className="text-[11px] text-slate-400">Not downloaded yet</span>
                           <button
                             type="button"
                             onClick={() => onDownloadAndConnect(item.id)}
-                            className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/25"
+                            className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
                           >
                             Download &amp; Connect
                           </button>
@@ -352,7 +352,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="truncate font-mono-code text-[11px] text-slate-500" title={model.filePath}>
+                        <div className="truncate font-mono-code text-[11px] text-slate-400" title={model.filePath}>
                           {model.filePath}
                         </div>
                       </div>
@@ -414,7 +414,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                           ({sp.modelCount})
                         </span>
                       </div>
-                      <div className="truncate font-mono-code text-[10px] text-slate-500" title={sp.path}>
+                      <div className="truncate font-mono-code text-[10px] text-slate-400" title={sp.path}>
                         {sp.path}
                       </div>
                     </div>

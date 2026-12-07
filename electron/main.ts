@@ -321,6 +321,7 @@ function registerIpcHandlers(): void {
         designTokens: capture.designTokens,
         domSkeleton: capture.domSkeleton,
         screenshotBase64,
+        customization: req.customization,
         signal: abortController.signal,
         onPassChange: (pass, message) => {
           emitProgress({
@@ -455,6 +456,7 @@ function registerIpcHandlers(): void {
         designTokens: artifacts.designTokens,
         domSkeleton: artifacts.domSkeleton,
         screenshotBase64: artifacts.screenshotBase64,
+        customization: req.customization,
         signal: abortController.signal,
         onPassChange: (pass, message) => {
           emitProgress({

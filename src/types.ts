@@ -51,6 +51,7 @@ export interface DiscoveredModel {
   families?: string[];
   isVision: boolean;
   isMoE: boolean;
+  residentVramMB?: number;
 }
 
 export interface PreFlightMemoryEstimate {
@@ -97,6 +98,33 @@ export interface LayoutPrimitive {
   maxWidth?: string;
 }
 
+export interface MotionTransitionSample {
+  property: string;
+  duration: string;
+  timingFunction: string;
+  sampleTag: string;
+}
+
+export interface MotionAnimationSample {
+  name: string;
+  duration: string;
+  timingFunction: string;
+  iterationCount: string;
+  sampleTag: string;
+}
+
+export interface MotionTokens {
+  scrollBehavior: string;
+  pageHeightPx: number;
+  scrollStopsCaptured: number;
+  transitions: MotionTransitionSample[];
+  animations: MotionAnimationSample[];
+  keyframes: string[];
+  hoverEffects: string[];
+  scrollRevealsCount: number;
+  scrollRevealSamples: string[];
+}
+
 export interface DesignTokens {
   url: string;
   title: string;
@@ -107,6 +135,12 @@ export interface DesignTokens {
   borderRadii: string[];
   boxShadows: string[];
   layoutPrimitives: LayoutPrimitive[];
+  motion?: MotionTokens;
+}
+
+export interface UserPromptCustomization {
+  colorOverrides?: Array<{ from: string; to: string; role: string }>;
+  changeNotes?: string;
 }
 
 export interface CapturePreviewData {
@@ -233,6 +267,7 @@ export interface ManagedServerState {
   isVision: boolean;
   executablePath: string | null;
   pid: number | null;
+  residentVramMB?: number;
   statusMessage?: string;
 }
 
@@ -299,6 +334,7 @@ export interface ForgeApi {
     mode: GenerationMode;
     numCtx?: number;
     overrideGuard?: boolean;
+    customization?: UserPromptCustomization;
   }) => Promise<PipelineRunResult>;
   rerunFromVault: (req: {
     sourceRunId: string;
@@ -307,6 +343,7 @@ export interface ForgeApi {
     mode: GenerationMode;
     numCtx?: number;
     overrideGuard?: boolean;
+    customization?: UserPromptCustomization;
   }) => Promise<PipelineRunResult>;
   cancelPipeline: () => Promise<{ cancelled: boolean }>;
   onPipelineProgress: (cb: (event: PipelineProgressEvent) => void) => () => void;

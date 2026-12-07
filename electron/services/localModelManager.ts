@@ -12,23 +12,69 @@ import type {
   ModelDownloadProgress,
   ModelSearchPathInfo
 } from '../types';
-import { parseModelSpecs } from './hardwareMonitor';
+import { getHardwareTelemetry, parseModelSpecs } from './hardwareMonitor';
 import { isVisionCapableModel } from './modelDiscovery';
 
 const execFileAsync = promisify(execFile);
 
 export const CURATED_MODEL_CATALOG: CatalogModelEntry[] = [
   {
+    id: 'qwen3-vl-4b-instruct',
+    name: 'Qwen3-VL 4B Instruct',
+    subtitle: 'Best overall vision model for layout hierarchy, colors & transitions (Q4_K_M + mmproj). Pure 6 GB VRAM.',
+    isVision: true,
+    parameterSizeB: 4,
+    quantization: 'Q4_K_M',
+    totalSizeMB: 2815,
+    speedRating: 4,
+    qualityRating: 5,
+    recommendedFor: 'Recommended · Best Vision (6 GB VRAM)',
+    folderSlug: 'qwen3-vl-4b-instruct',
+    modelFile: {
+      filename: 'Qwen3VL-4B-Instruct-Q4_K_M.gguf',
+      url: 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf',
+      sizeMB: 2382
+    },
+    mmprojFile: {
+      filename: 'mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf',
+      url: 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf',
+      sizeMB: 433
+    }
+  },
+  {
+    id: 'qwen2.5-vl-3b-instruct',
+    name: 'Qwen2.5-VL 3B Instruct',
+    subtitle: 'Compact 3B vision-language model (Q4_K_M + mmproj) balancing speed and accurate layout perception.',
+    isVision: true,
+    parameterSizeB: 3,
+    quantization: 'Q4_K_M',
+    totalSizeMB: 2646,
+    speedRating: 4.3,
+    qualityRating: 4.3,
+    recommendedFor: 'Balanced Vision · 4–6 GB VRAM',
+    folderSlug: 'qwen2.5-vl-3b-instruct',
+    modelFile: {
+      filename: 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
+      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
+      sizeMB: 1840
+    },
+    mmprojFile: {
+      filename: 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
+      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
+      sizeMB: 806
+    }
+  },
+  {
     id: 'smolvlm-500m-instruct',
     name: 'SmolVLM 500M Instruct',
-    subtitle: 'Ultra-lightweight multimodal vision-language model (Q8_0 + mmproj). Ideal for rapid tests and any laptop.',
+    subtitle: 'Ultra-lightweight multimodal vision model (Q8_0 + mmproj). Ideal for rapid smoke tests on low RAM.',
     isVision: true,
     parameterSizeB: 0.5,
     quantization: 'Q8_0',
     totalSizeMB: 521,
     speedRating: 5,
-    qualityRating: 3,
-    recommendedFor: 'Fastest Vision · Any Laptop',
+    qualityRating: 2.5,
+    recommendedFor: 'Ultra-Light Vision · Quick Smoke Tests',
     folderSlug: 'smolvlm-500m-instruct',
     modelFile: {
       filename: 'SmolVLM-500M-Instruct-Q8_0.gguf',
@@ -57,52 +103,6 @@ export const CURATED_MODEL_CATALOG: CatalogModelEntry[] = [
       filename: 'llama-3.2-1b-instruct-q4_k_m.gguf',
       url: 'https://huggingface.co/hugging-quants/Llama-3.2-1B-Instruct-Q4_K_M-GGUF/resolve/main/llama-3.2-1b-instruct-q4_k_m.gguf',
       sizeMB: 770
-    }
-  },
-  {
-    id: 'qwen2.5-vl-3b-instruct',
-    name: 'Qwen2.5-VL 3B Instruct',
-    subtitle: 'Compact 3B vision-language model (Q4_K_M + mmproj) balancing speed and accurate layout perception.',
-    isVision: true,
-    parameterSizeB: 3,
-    quantization: 'Q4_K_M',
-    totalSizeMB: 2646,
-    speedRating: 4,
-    qualityRating: 4.2,
-    recommendedFor: 'Balanced Vision · 4–6 GB VRAM',
-    folderSlug: 'qwen2.5-vl-3b-instruct',
-    modelFile: {
-      filename: 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-      sizeMB: 1840
-    },
-    mmprojFile: {
-      filename: 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
-      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
-      sizeMB: 806
-    }
-  },
-  {
-    id: 'qwen3-vl-4b-instruct',
-    name: 'Qwen3-VL 4B Instruct',
-    subtitle: 'High-precision 4B vision model (Q4_K_M + mmproj) built for 6 GB pure-VRAM desktop execution.',
-    isVision: true,
-    parameterSizeB: 4,
-    quantization: 'Q4_K_M',
-    totalSizeMB: 2815,
-    speedRating: 3.5,
-    qualityRating: 5,
-    recommendedFor: 'Flagship Quality · 6 GB Pure VRAM',
-    folderSlug: 'qwen3-vl-4b-instruct',
-    modelFile: {
-      filename: 'Qwen3VL-4B-Instruct-Q4_K_M.gguf',
-      url: 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf',
-      sizeMB: 2382
-    },
-    mmprojFile: {
-      filename: 'mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf',
-      url: 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf',
-      sizeMB: 433
     }
   }
 ];
@@ -220,7 +220,7 @@ function pickBestMmproj(modelFile: string, mmprojs: string[]): string | null {
 }
 
 function isNonChatAudioModel(filename: string): boolean {
-  return /^(parakeet|multitalker-parakeet|whisper|silero|moonshine)/i.test(filename);
+  return /(^|[-_])(parakeet|whisper|silero|moonshine)([-_.]|$)/i.test(filename);
 }
 
 function collectGgufFilesRecursive(rootDir: string, maxDepth = 5): string[] {
@@ -395,10 +395,14 @@ export function scanLocalModelsAcrossPaths(userDataDir: string): {
     });
   }
 
-  // Sort vision first, then lighter models first
+  // Sort vision first, prioritizing 3B-4.5B Pure-VRAM models ahead of ultra-tiny 0.5B models
   models.sort((a, b) => {
     if (a.isVision !== b.isVision) return a.isVision ? -1 : 1;
-    return a.sizeMB - b.sizeMB || a.name.localeCompare(b.name);
+    const score = (m: LocalGgufModel) =>
+      m.isVision && m.parameterSizeB >= 2.5 && m.parameterSizeB <= 4.5 ? 0 : m.isVision ? 1 : 2;
+    const diff = score(a) - score(b);
+    if (diff !== 0) return diff;
+    return b.sizeMB - a.sizeMB || a.name.localeCompare(b.name);
   });
 
   return { models, searchPaths };
@@ -836,6 +840,12 @@ class ManagedLlamaController {
         if (res.ok) {
           const payload = (await res.json()) as { data?: unknown[] };
           if (Array.isArray(payload?.data) && payload.data.length > 0) {
+            const postTelemetry = await getHardwareTelemetry();
+            const preFree = params.telemetry.vramFreeMB;
+            const postFree = postTelemetry.vramFreeMB;
+            const deltaVramMB =
+              preFree !== null && postFree !== null ? Math.max(0, preFree - postFree) : 0;
+
             this.state = {
               running: true,
               port,
@@ -846,6 +856,7 @@ class ManagedLlamaController {
               isVision: params.model.isVision,
               executablePath,
               pid: child.pid ?? null,
+              residentVramMB: deltaVramMB > 64 ? deltaVramMB : undefined,
               statusMessage: `Connected ${params.model.name} on ${baseUrl}`
             };
             return this.getState();
